@@ -23,9 +23,8 @@ window.handleCaseChange = function(value) {
   }
 };
 
-main("SimpleBlock");
-
-if (case2.checked)
+const selectedCase = document.querySelector('input[name="case"]:checked');
+if (selectedCase && selectedCase.value === "case2")
   main("Gunnerus");
 else
   main("SimpleBlock");
@@ -35,6 +34,7 @@ function main(vessel)
 
 
     var objects = [];
+    var orbitControls;
 
     // Read connection data
     var connections = Connection_Data["connections"];
@@ -63,9 +63,16 @@ function main(vessel)
 
     var startBlocks = [];
     var endBlocks = [];
-    const deckHeights = [0, 2.613, 4.287];
-    buildDecks(deckHeights);
-    [startPoints, endPoints, diaLists] = FindSeries(connections, arrangements, diaLists, scene);
+    
+    // Make blocks globally accessible
+    window.startBlocks = startBlocks;
+    window.endBlocks = endBlocks;
+
+    if (vessel != "GA") {
+      const deckHeights = [0, 2.613, 4.287];
+      buildDecks(deckHeights);
+      [startPoints, endPoints, diaLists] = FindSeries(connections, arrangements, diaLists, scene);
+    }
     runPDFViewer();
 
     //container should be here, but not overwriting the size of the window, to be fixed
@@ -85,7 +92,7 @@ function main(vessel)
         preserveDrawingBuffer: true,
         powerPreference: "high-performance"
       });
-      renderer.setSize( window.innerWidth/2, window.innerHeight/3 );
+      renderer.setSize( window.innerWidth * 0.9, window.innerHeight * 0.9 );
       renderer.setClearColor( 0xffffff, 0);
     } catch (error) {
       console.error("WebGL not supported, trying Canvas renderer:", error);
@@ -132,7 +139,7 @@ function main(vessel)
       });
       console.log(database2)
       createGraphView();
-      createMenus();
+      //createMenus();
   }
 
   async function createDataBase(dataBaseAddress)
@@ -676,7 +683,7 @@ function main(vessel)
     window.timeSlider = timeSlider;
   }
 
-  function input3DModels(width = null, height = null, shiplength=150, midsection_mask_points = null, profile_mask_points = null) {
+  function input3DModels(width = null, height = null, shiplength=150, midsection_mask_points = null, profile_mask_points = null, topview_mask_points = null) {
     const loader = new STLLoader();
     const modelPath = './3D_models/STL/Gunnerus/';
     
@@ -705,7 +712,9 @@ function main(vessel)
     directionalLight.position.set(1, 1, 1);
     scene.add(directionalLight);
 
-    const modelFiles = ['gunnerus.stl'];
+    var modelFiles = ['gunnerus.stl'];
+
+    if (midsection_mask_points) {modelFiles = [];}
 
     modelFiles.forEach(filename => {
         loader.load(
@@ -726,74 +735,254 @@ function main(vessel)
                 const length = geometry.boundingBox.max.x - geometry.boundingBox.min.x;
                 mesh.position.x = 2.0 * length;
                 mesh.position.z = 4.287 * 2;
-                
-                // If dimensions are provided, you can use them to scale or position the model
-                if (midsection_mask_points) {                    
-                    // Parse mask points: "x1,y1;x2,y2;x3,y3;..." format
-                    const pointStrings = midsection_mask_points.split(';');
-                    const points = [];
                     
-                    for (const pointStr of pointStrings) {
-                        const coords = pointStr.split(',').map(Number);
-                        if (coords.length === 2) {
-                            points.push([coords[0], coords[1]]);
-                        }
-                    }
-                    if (profile_mask_points) {
-                        const pointStrings = profile_mask_points.split(';');
-                        const points2 = [];
-                        
-                        for (const pointStr of pointStrings) {
-                            const coords = pointStr.split(',').map(Number);
-                    
-                        if (coords.length === 2) {
-                            points2.push([coords[0], coords[1]]);
-                        }
-                    }
-                  }
-                    
-                    
-                    if (points.length >= 3) {
-                        // Create a polyhedron from polygon points
-                        const maskPolyhedron = createMaskPolyhedronFromPoints(points, profile_mask_points, shiplength);
-                        scene.clear();
-                        scene.add(maskPolyhedron);
-                        objects.push(maskPolyhedron);
-                        
-                        console.log(`Created polyhedron from ${points.length} midsection points and ${profile_mask_points ? profile_mask_points.length : 0} profile points`);
-                        
-                        // Calculate Block Coefficient (Cb) after model is built
-                        const cbResult = calculateBlockCoefficient(maskPolyhedron, shiplength, width, height);
-                        displayCbResult(cbResult);
-                    } else {
-                        console.error('Invalid mask points format. Expected at least 3 points in format: "x1,y1;x2,y2;x3,y3;..."');
-                    }
-                }
-                else if (width && height) {
-                    // Example: scale model based on image dimensions
-                    const scaleFactor = Math.min(width, height) / 1000; // Normalize to reasonable scale
-                    mesh.scale.set(scaleFactor, width/1000, height/1000);
-                    console.log(`Model scaled with factor: ${scaleFactor} based on image dimensions ${width} x ${height}`);
-                    scene.clear();
-                    const cube = makeCube(150, width/10, height/10, mesh.position, "red");
-                    scene.add(cube);
-                    objects.push(cube);
-                }
                 scene.add(mesh);
                 objects.push(mesh);
-            },
+                  fitCameraToObjects();
+            }),
             function (xhr) {
                 console.log((xhr.loaded / xhr.total * 100) + '% loaded');
             },
             function (error) {
                 console.error('Error loading STL:', error);
-            }
-        );
+            };
     });
-  }
+            
+            // If dimensions are provided, you can use them to scale or position the model
+            if (midsection_mask_points) {                    
+                // Parse mask points: "x1,y1;x2,y2;x3,y3;..." format
+                const pointStrings = midsection_mask_points.split(';');
+                const midscetion_points = [];
+                const profile_points = [];
+                const topview_points = [];
+                
+                for (const pointStr of pointStrings) {
+                    const coords = pointStr.split(',').map(Number);
+                    if (coords.length === 2) {
+                        midscetion_points.push([coords[0], coords[1]]);
+                    }
+                }
+                if (profile_mask_points) {
+                    const pointStrings = profile_mask_points.split(';');
+
+                    
+                    for (const pointStr of pointStrings) {
+                        const coords = pointStr.split(',').map(Number);
+                
+                    if (coords.length === 2) {
+                        profile_points.push([coords[0], coords[1]]);
+                      }
+                    }
+                }
+                if (topview_mask_points) {
+                    const pointStrings = topview_mask_points.split(';');
+                    for (const pointStr of pointStrings) {
+                        const coords = pointStr.split(',').map(Number);
+                
+                        if (coords.length === 2) {
+                            topview_points.push([coords[0], coords[1]]);
+                          }
+                    }
+                }
+                
+                
+                if (midscetion_points.length >= 3) {
+                    // Create a polyhedron from polygon points
+                    const maskPolyhedron = createMaskPolyhedronFromPoints(midscetion_points, profile_points, topview_points, shiplength);
+                    scene.clear();
+                    scene.add(maskPolyhedron);
+                    objects.push(maskPolyhedron);
+                  fitCameraToObjects();
+                    
+                    console.log(`Created polyhedron from ${midscetion_points.length} midsection points and ${profile_mask_points ? profile_mask_points.length : 0} profile points and ${topview_mask_points ? topview_mask_points.length : 0} topview points`);
+                    
+                    // Calculate Block Coefficient (Cb) after model is built
+                    //const cbResult = calculateBlockCoefficient(maskPolyhedron, shiplength, width, height);
+                    //displayCbResult(cbResult);
+                } else {
+                    console.error('Invalid mask points format. Expected at least 3 points in format: "x1,y1;x2,y2;x3,y3;..."');
+                }
+            }
+            else if (width && height) {
+                // Example: scale model based on image dimensions
+                const scaleFactor = Math.min(width, height) / 1000; // Normalize to reasonable scale
+                mesh.scale.set(scaleFactor, width/1000, height/1000);
+                console.log(`Model scaled with factor: ${scaleFactor} based on image dimensions ${width} x ${height}`);
+                const cube = makeCube(150, width/10, height/10, mesh.position, "red");
+                scene.add(cube);
+                objects.push(cube);
+                fitCameraToObjects();
+            }
+    }
+
 
   // Make input3DModels globally accessible
   window.input3DModels = input3DModels;
+
+  // Build a hull mesh from an offset table produced by makeModelFromOffsetTable().
+  // stationProfiles: array of {x,y,z}[] (one closed ring per station)
+  // offsetTable:     { stations, waterlines, halfBreadths }
+  window.buildModelFromOffsetTable = function(offsetTable) {
+    if (!offsetTable?.length) { console.error('Offset table is empty'); return; }
+
+    // Reconstruct sorted station (x) and waterline (z) axes from flat {x,y,z} points
+    // Skip x=0 (degenerate bow points) and null y entries
+    const xSet = new Set(), zSet = new Set();
+    for (const pt of offsetTable) {
+      if (pt.y == null || Math.abs(pt.x) < 0.1 || Math.abs(pt.y) < 0.1 ) continue;
+      xSet.add(pt.x);
+      zSet.add(pt.z);
+    }
+    const stations   = [...xSet].sort((a, b) => a - b);
+    const waterlines = [...zSet].sort((a, b) => a - b);
+    const N_S  = stations.length;
+    const N_WL = waterlines.length;
+    if (N_S < 2 || N_WL < 2) { console.error('Offset table too small'); return; }
+
+    // Build lookup map: "x,z" → max y (keep highest half-breadth per cell)
+    const lookup = new Map();
+    for (const pt of offsetTable) {
+      if (pt.y == null || pt.x === 0) continue;
+      const key = `${pt.x},${pt.z}`;
+      if (!lookup.has(key) || pt.y > lookup.get(key)) lookup.set(key, pt.y);
+    }
+
+    // Flatten lookup into a searchable list for nearest-neighbour fallback
+    const allPts = [...lookup.entries()].map(([key, y]) => {
+      const [px, pz] = key.split(',').map(Number);
+      return { x: px, z: pz, y };
+    });
+
+    // Reconstruct halfBreadths[i][j] grid; missing cells get the nearest known value
+    const halfBreadths = stations.map(x =>
+      waterlines.map(z => {
+        const val = lookup.get(`${x},${z}`);
+        if (val != null) return val;
+        let best = null, bestDist = Infinity;
+        for (const pt of allPts) {
+          const d = (pt.x - x) ** 2 + (pt.z - z) ** 2;
+          if (d < bestDist) { bestDist = d; best = pt.y; }
+        }
+        return best;
+      })
+    );
+
+
+    // Normalize to Three.js units: ship length → 15 units
+    const shipLen = (stations[N_S - 1] - stations[0]) || 1;
+    const scale   = 15 / shipLen;
+
+    // Each station ring: port side (j=0..N_WL-1) + starboard side (j=N_WL-2..1)
+    // = 2*(N_WL-1) points, forming a closed loop
+    const ringSize = 2 * (N_WL - 1);
+    const verts    = new Float32Array(N_S * ringSize * 3);
+
+    for (let i = 0; i < N_S; i++) {
+      const x = stations[i] * scale;
+      // Port side: keel (j=0) → deck (j=N_WL-1)
+      for (let j = 0; j < N_WL; j++) {
+        if (halfBreadths[i][j] == null) continue;
+        const base = (i * ringSize + j) * 3;
+        verts[base]     = x;
+        verts[base + 1] = (halfBreadths[i][j] ?? 0) * scale;
+        verts[base + 2] = waterlines[j] * scale;
+      }
+      // Starboard side: just below deck (j=N_WL-2) → just above keel (j=1)
+      for (let j = N_WL - 2; j >= 1; j--) {
+        if (halfBreadths[i][j] == null) continue;
+        const ringIdx = (N_WL - 1) + (N_WL - 2 - j);
+        const base    = (i * ringSize + ringIdx) * 3;
+        verts[base]     = x;
+        verts[base + 1] = -(halfBreadths[i][j] ?? 0) * scale;
+        verts[base + 2] = waterlines[j] * scale;
+      }
+    }
+
+    // Quads between adjacent rings → 2 triangles each
+    const idxArr = new Uint32Array((N_S - 1) * ringSize * 6);
+    let t = 0;
+    for (let i = 0; i < N_S - 1; i++) {
+      for (let k = 0; k < ringSize; k++) {
+        const a = i       * ringSize + k;
+        const b = i       * ringSize + (k + 1) % ringSize;
+        const c = (i + 1) * ringSize + k;
+        const d = (i + 1) * ringSize + (k + 1) % ringSize;
+        idxArr[t++] = a; idxArr[t++] = c; idxArr[t++] = b;
+        idxArr[t++] = b; idxArr[t++] = c; idxArr[t++] = d;
+      }
+    }
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+    geometry.setIndex(new THREE.BufferAttribute(idxArr, 1));
+    geometry.computeVertexNormals();
+
+    const hullMesh = new THREE.Mesh(geometry, new THREE.MeshPhongMaterial({
+      color: 0x4488cc,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+    }));
+    const wireframe = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+      color: 0x002244,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.35,
+    }));
+
+    const group = new THREE.Group();
+    group.add(hullMesh);
+    group.add(wireframe);
+
+    // Lighting for the hull
+    if (!scene.getObjectByName('_hullAmbient')) {
+      const amb = new THREE.AmbientLight(0x606060);
+      amb.name = '_hullAmbient';
+      scene.add(amb);
+      const dir = new THREE.DirectionalLight(0xffffff, 0.8);
+      dir.name = '_hullDir';
+      dir.position.set(1, 2, 3);
+      scene.add(dir);
+    }
+
+    scene.clear();
+    scene.add(group);
+    objects.length = 0;
+    objects.push(group);
+    fitCameraToObjects();
+
+    console.log(`Hull built: ${N_S} stations × ${N_WL} waterlines, scale=${scale.toFixed(4)}`);
+  };
+
+  window.visualizeOffsetTable = function(offsetTable)
+  {
+    if (!offsetTable?.length) { console.error('visualizeOffsetTable: empty table'); return; }
+
+    // Match the same scale as buildModelFromOffsetTable: ship length → 15 units
+    const xs = offsetTable.map(p => p.x);
+    const shipLen = (Math.max(...xs) - Math.min(...xs)) || 1;
+    const scale   = 15 / shipLen;
+
+    const posArr = [];
+    for (const pt of offsetTable) {
+      if (pt.y == null) continue;
+      posArr.push(pt.x * scale, pt.y * scale, pt.z * scale);
+    }
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(posArr), 3));
+
+    const material = new THREE.PointsMaterial({ color: 0x002244, size: 0.08 });
+    const points   = new THREE.Points(geometry, material);
+
+    scene.clear();
+    scene.add(points);
+    objects.length = 0;
+    objects.push(points);
+    fitCameraToObjects();
+
+    console.log(`visualizeOffsetTable: ${posArr.length / 3} points, scale=${scale.toFixed(4)}`);
+  };
 
   function createMenus()
   {
@@ -801,16 +990,9 @@ function main(vessel)
     playButton.innerHTML = "▷ Pipe Generation";
     playButton.style.color = "green";
     playButton.style.fontSize = "15px";
-    document.getElementById("figure").appendChild(playButton);
+    document.getElementById("menus").appendChild(playButton); //We can change the location of the button
     playButton.onclick = gaButtonClicked;
 
-
-    var playButton2 = document.createElement("button");
-    playButton2.innerHTML = "▷ Calculation";
-    playButton2.style.color = "black";
-    playButton2.style.fontSize = "15px";
-    document.getElementById("menus").appendChild(playButton2);
-    playButton2.onclick = calculationButtonClicked;
 
     // Add these buttons after your existing buttons
     var importButton = document.createElement("button");
@@ -845,7 +1027,7 @@ function main(vessel)
 
     try {
       //Caling Orbit Controls for Mouse
-      var orbitControls = new OrbitControls( camera, renderer.domElement );
+      orbitControls = new OrbitControls( camera, renderer.domElement );
 
 
       //This controls the position of the Camera
@@ -897,6 +1079,54 @@ function main(vessel)
     }
   }
 
+  // Fit camera to objects and center view
+  function fitCameraToObjects(objectsToFit = objects, fitOffset = 1.2) {
+    if (!camera) return;
+    const box = new THREE.Box3();
+    let hasObject = false;
+    for (let i = 0; i < objectsToFit.length; i++) {
+      const obj = objectsToFit[i];
+      if (!obj) continue;
+      box.expandByObject(obj);
+      hasObject = true;
+    }
+    if (!hasObject || !box.isEmpty()) {
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+
+      const maxSize = Math.max(size.x, size.y, size.z);
+      const halfMaxSize = maxSize * 0.5;
+      const vFov = THREE.MathUtils.degToRad(camera.fov);
+      const hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
+      const distV = halfMaxSize / Math.tan(vFov / 2);
+      const distH = halfMaxSize / Math.tan(hFov / 2);
+      const distance = Math.max(distV, distH) * fitOffset;
+
+      const dir = new THREE.Vector3();
+      if (orbitControls) {
+        dir.copy(camera.position).sub(orbitControls.target);
+      } else {
+        dir.copy(camera.position).sub(center);
+      }
+      if (dir.lengthSq() === 0) dir.set(1, 0, 0);
+      dir.normalize();
+
+      camera.position.copy(center).add(dir.multiplyScalar(distance));
+      camera.near = Math.max(0.1, distance - maxSize * 2);
+      camera.far = distance + maxSize * 4;
+      camera.updateProjectionMatrix();
+
+      if (orbitControls) {
+        orbitControls.target.copy(center);
+        orbitControls.update();
+      } else {
+        camera.lookAt(center);
+      }
+    }
+  }
+
   function animate() {
     if (renderer && scene && camera) {
       try {
@@ -912,17 +1142,19 @@ function main(vessel)
       objects = [];
       MakeBoxByBlocks(startBlocks, endBlocks, scene);
       MakePipelineByBlocks(startBlocks, endBlocks, diaLists, scene);
+      fitCameraToObjects();
     };
 
     
   function calculationButtonClicked() {
     getDataFromBlocks(startBlocks, endBlocks);
+
     };
     
-  function runPDFViewer()
+  function runPDFViewer(url)
   {
       
-    var url = './resources/General-Arrangement.pdf';
+    url = url || './resources/General-Arrangement.pdf';
 
     // Loaded via <script> tag, create shortcut to access PDF.js exports.
     pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf/pdf.worker.mjs';
@@ -1016,6 +1248,9 @@ function main(vessel)
     renderPage(pageNum);
     });
   }
+
+  // Expose PDF viewer globally for external callers
+  window.runPDFViewer = runPDFViewer;
 
 
   function MakePipelineByBlocks(startBlocks, endBlocks, diaLists,scene)
@@ -1506,35 +1741,192 @@ function main(vessel)
   }
 
 
-  function createMaskPolyhedronFromPoints(points, points2, length) {
-
-    
+  function createMaskPolyhedronFromPoints(midsection_points, profile_points, topview_points, shiplength) 
+  {
+    const scale_factor = 0.1;
     // Calculate center position from all points
-    let centerX = 0, centerY = 0;
-    for (const [x, y] of points) {
+    var centerX = 0, centerY = 0;
+    for (const [x, y] of midsection_points) {
       centerX += x;
       centerY += y;
     }
-    centerX /= points.length;
-    centerY /= points.length;
+  
+    centerX /= midsection_points.length;
+    centerY /= midsection_points.length;
     const centerZ = 0;
     
     
     // Create a shape from the polygon points
-    const shape = new THREE.Shape();
+    var shape = new THREE.Shape();
 
-    console.log(points);
+    console.log(midsection_points);
     
     // Move to the first point
-    shape.moveTo(points[0][0] - centerX, points[0][1] - centerY);
+    shape.moveTo(midsection_points[0][0] - centerX, midsection_points[0][1] - centerY);
     
     // Add lines to all other points
-    for (let i = 1; i < points.length; i++) {
-      shape.lineTo(points[i][0] - centerX, points[i][1] - centerY);
+    for (let i = 1; i < midsection_points.length; i++) {
+      shape.lineTo(midsection_points[i][0] - centerX, midsection_points[i][1] - centerY);
     }
     
     // Close the shape
-    shape.lineTo(points[0][0] - centerX, points[0][1] - centerY);
+    shape.lineTo(midsection_points[0][0] - centerX, midsection_points[0][1] - centerY);
+
+    // Calculate the bounding box of the original shape
+    const shapePoints = shape.getPoints();
+    const shape_min_x = Math.min(...shapePoints.map(p => p.x));
+    const shape_max_x = Math.max(...shapePoints.map(p => p.x));
+    const shape_min_y = Math.min(...shapePoints.map(p => p.y));
+    const shape_max_y = Math.max(...shapePoints.map(p => p.y));
+    const shape_width = shape_max_x - shape_min_x;
+    const shape_height = shape_max_y - shape_min_y;
+    
+    // Calculate length from topview points
+    var length = 0;
+    if (topview_points && topview_points.length > 0) {
+      let minX = topview_points[0][1];
+      let maxX = topview_points[0][1];
+      
+      for (const [_, y] of topview_points) {
+        minX = Math.min(minX, y);
+        maxX = Math.max(maxX, y); 
+      }
+      
+      length = maxX - minX;
+      console.log("MinX: " + minX + " MaxX: " + maxX);
+      console.log("Length from topview points: " + length +"px");
+    } else {
+      length = shiplength; // Fallback to provided shiplength if no topview points
+    }
+
+    var num_divisions = 20;
+
+    // Define width and height for each of the 10 divisions
+    // Sort points by y value and get min/max
+    const sortedTopview = [...topview_points].sort((a, b) => a[1] - b[1]);
+    const minX = sortedTopview[0][1];
+    const maxX = sortedTopview[sortedTopview.length - 1][1];
+    const xRange = maxX - minX;
+    
+    // Sort profile points by x value (assuming x is the length dimension)
+    const sortedProfile = [...profile_points].sort((a, b) => a[1] - b[1]);
+    const minY = sortedProfile[0][1];
+    const maxY = sortedProfile[sortedProfile.length - 1][1];
+    const yRange = maxY - minY;
+    
+    // Create divisions based on y values
+    const divisions = Array(num_divisions).fill().map((_, i) => {
+      // Calculate position for this division
+      const divX = minX + (xRange * i / (num_divisions - 1));
+      const divY = minY + (yRange * i / (num_divisions - 1));
+      
+      // Find closest topview points for width
+      const closestTopviewPoints = topview_points.filter(p => 
+        Math.abs(p[1] - divX) < (xRange / num_divisions)
+      );
+      
+      // Find closest profile points for height
+      const closestProfilePoints = profile_points.filter(p => 
+        Math.abs(p[1] - divY) < (yRange / num_divisions)
+      );
+      
+      // Calculate width from x values at this y position
+      let width = 0;
+      if (closestTopviewPoints.length > 0) {
+        const xValues = closestTopviewPoints.map(p => p[0]);
+        width = Math.max(...xValues) - Math.min(...xValues);
+      }
+      
+      // Calculate height from y values at this x position
+      let height = 0;
+      let y_center = 0;
+      if (closestProfilePoints.length > 0) {
+        const yValues = closestProfilePoints.map(p => p[0]);
+        height = Math.max(...yValues) - Math.min(...yValues);
+        y_center = Math.max(...yValues);
+      }
+      
+      return {
+        width: width || 1, // Fallback width if no points found
+        height: height || 1, // Fallback height if no points found
+        y_center: y_center || 0
+      };
+    });
+    
+    const group = new THREE.Group();
+    const divisionLength = length / num_divisions; // Length of each division
+    console.log("Division length: " + divisionLength +"px");
+    
+    // Create each division
+    for (let i = 0; i < num_divisions; i++) {
+      const division = divisions[i];
+      
+      // Calculate scaling factors
+      const scaleX = division.width / shape_width;
+      const scaleY = division.height / shape_height;
+      
+      // Create a new shape with scaled dimensions
+      const scaledShape = new THREE.Shape();
+      
+      // Scale the original shape points
+      const scaledPoints = shapePoints.map(point => {
+        return new THREE.Vector2(
+          point.x * scaleX,
+          point.y * scaleY
+        );
+      });
+      // Find minimum y values
+      const shape_min_y = Math.min(...shapePoints.map(p => p.y));
+      const scaled_min_y = Math.min(...scaledPoints.map(p => p.y));
+      
+      // Calculate offset and adjust scaled points
+      const y_offset = scaled_min_y - shape_min_y + division.y_center;
+      scaledPoints.forEach(point => {
+        point.y -= y_offset;
+      });
+      
+      // Create the scaled shape
+      scaledShape.moveTo(scaledPoints[0].x, scaledPoints[0].y);
+      for (let j = 1; j < scaledPoints.length; j++) {
+        scaledShape.lineTo(scaledPoints[j].x, scaledPoints[j].y);
+      }
+      scaledShape.lineTo(scaledPoints[0].x, scaledPoints[0].y); // Close the shape
+      
+      const extrudeSettings = {
+        depth: divisionLength,
+        bevelEnabled: false
+      };
+      const geometry = new THREE.ExtrudeGeometry(scaledShape, extrudeSettings);
+      
+      // Create material with different colors for each division
+      const hue = (i / num_divisions) * 360; // Different hue for each division
+      const material = new THREE.MeshPhongMaterial({
+        color: new THREE.Color().setHSL(hue / 360, 0.7, 0.5),
+        transparent: true,
+        opacity: 0.8,
+        side: THREE.DoubleSide
+      });
+      
+      const mesh = new THREE.Mesh(geometry, material);
+      
+      // Position each division along the Z-axis
+      const zPosition = (i) * divisionLength; // Center the divisions
+      mesh.position.set(0, 0, zPosition);
+
+      const wireframeMaterial = new THREE.MeshBasicMaterial({
+        color: 0x00ff00,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.8,
+        side: THREE.DoubleSide
+      });
+      const wireframe = new THREE.Mesh(geometry, wireframeMaterial);
+      wireframe.position.set(0, 0, zPosition);
+      group.add(wireframe);
+      group.add(mesh);
+      console.log("Added division " + (i+1) + " with width " + division.width + " and height " + division.height);
+    }
+    
     
     // Create extruded geometry from the shape
     const extrudeSettings = {
@@ -1561,7 +1953,7 @@ function main(vessel)
     // Add wireframe outline for better visibility
     const wireframeGeometry = new THREE.ExtrudeGeometry(shape, extrudeSettings);
     const wireframeMaterial = new THREE.MeshBasicMaterial({
-      color: 0x00ff00,
+      color: "blue",
       wireframe: true,
       transparent: true,
       opacity: 0.8,
@@ -1571,11 +1963,15 @@ function main(vessel)
     wireframe.position.set(centerX, centerY, centerZ);
     
     // Group the solid polyhedron and wireframe together
-    const group = new THREE.Group();
-    group.add(polyhedron);
-    group.add(wireframe);
+    const all_group = new THREE.Group();
+    //all_group.add(polyhedron);
+    //all_group.add(wireframe);
+    all_group.add(group);
     
-    return group;
+    // Apply scale factor to the entire group
+    all_group.scale.set(scale_factor, scale_factor, scale_factor);
+    
+    return all_group;
   }
 
   function handleVersionChange(fileName) {
@@ -1612,12 +2008,17 @@ function main(vessel)
               objects = [];
               startBlocks = [];
               endBlocks = [];
+              
+              // Update global references
+              window.startBlocks = startBlocks;
+              window.endBlocks = endBlocks;
               startPoints = [];
               endPoints = [];
               diaLists = [];
               
               buildDecks(deckHeights);
               [startPoints, endPoints, diaLists] = FindSeries(connections, arrangements, diaLists, scene);
+      fitCameraToObjects();
           })
           .catch(error => {
               console.error(`Error loading version of ${fileName}:`, error);
@@ -1654,6 +2055,7 @@ function main(vessel)
                       
                       buildDecks(deckHeights);
                       [startPoints, endPoints, diaLists] = FindSeries(connections, arrangements, diaLists, scene);
+              fitCameraToObjects();
                   }
               } catch (error) {
                   console.error('Error parsing JSON:', error);
